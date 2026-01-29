@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Language Learning App</title>
+  <link rel="stylesheet" href="styles/main.css">
+  
+  <!-- Firebase SDK (module) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
+    import {
+      getFirestore, doc, setDoc, getDoc, collection, getDocs, deleteDoc
+    } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCC3y5HsWI4JrLGymvpVO3sJp5hiAko-ng",
+      projectId: "language-revision-app",
+      storageBucket: "language-revision-app.firebasestorage.app"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    // Expose to window for module access
+    window.db = db;
+    window.fs = { doc, setDoc, getDoc, collection, getDocs, deleteDoc };
+  </script>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-content">
+    <h1>Language Learning</h1>
+    <div class="header-actions">
+      <div class="search-box">
+        <input type="text" id="searchInput" placeholder="Search words...">
+        <span class="search-icon">🔍</span>
+      </div>
+      <button class="btn-primary" id="btnNewSet">New Set (s)</button>
+      <button class="btn-success" id="btnRevise">
+        Revise (r)
+        <span class="due-badge" id="dueItemsCount">0</span>
+      </button>
+      <button class="btn-secondary" id="btnSettings">Settings</button>
+      <button class="btn-secondary" id="btnExport">Export</button>
+      <button class="btn-secondary" id="btnImport">Import</button>
+      <button class="btn-secondary" id="btnHelp">Help (?)</button>
+    </div>
+  </div>
+</div>
+
+<div class="main-content">
+  <div class="stats-bar">
+    <div class="stat-card mastered">
+      <div class="stat-label">Mastered</div>
+      <div class="stat-value" id="statMastered">0</div>
+    </div>
+    <div class="stat-card learning">
+      <div class="stat-label">Learning</div>
+      <div class="stat-value" id="statLearning">0</div>
+    </div>
+    <div class="stat-card due">
+      <div class="stat-label">Due Now</div>
+      <div class="stat-value" id="statDue">0</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Total Words</div>
+      <div class="stat-value" id="statTotal">0</div>
+    </div>
+  </div>
+
+  <div id="wordsets"></div>
+</div>
+
+<!-- Undo Bar -->
+<div class="undo-bar" id="undoBar">
+  <span id="undoMessage"></span>
+  <button id="btnUndo">Undo</button>
+</div>
+
+<!-- Toast Notification -->
+<div id="toast" class="toast"></div>
+
+<!-- Revision Session Modal -->
+<div class="modal-overlay" id="revisionOverlay">
+  <div class="modal">
+    <h2>Revision Session</h2>
+    <div class="revision-prompt" id="revisionPrompt"></div>
+    <input type="text" class="revision-input" id="revisionAnswer" placeholder="Type your answer...">
+    <div class="feedback" id="revisionFeedback" style="display: none;"></div>
+    <div class="progress-bar">
+      <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+    </div>
+    <div class="progress-text">
+      Progress: <span id="revisionProgress">0</span>/<span id="revisionTotal">0</span> |
+      Active: <span id="revisionActive">0</span>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-secondary" id="btnEndRevision">End Session</button>
+      <button class="btn-primary" id="btnCheckAnswer">Check Answer</button>
+    </div>
+  </div>
+</div>
+
+<!-- Settings Modal -->
+<div class="modal-overlay" id="settingsOverlay">
+  <div class="modal">
+    <h2>SRS Settings</h2>
+    <div class="setting-row">
+      <label for="consecutiveCorrectRequired">Consecutive Correct Required:</label>
+      <input type="number" id="consecutiveCorrectRequired" min="1" max="10" step="1">
+    </div>
+    <div class="setting-row">
+      <label for="initialDelay">Initial Delay (hours):</label>
+      <input type="number" id="initialDelay" min="0.1" max="24" step="0.1">
+    </div>
+    <div class="setting-row">
+      <label for="delayDecayRate">Delay Decay Rate:</label>
+      <input type="number" id="delayDecayRate" min="1.1" max="5" step="0.1">
+    </div>
+    <div class="setting-row">
+      <label for="delaySizeCap">Delay Size Cap (hours):</label>
+      <input type="number" id="delaySizeCap" min="10" max="10000" step="10">
+    </div>
+    <div class="modal-actions">
+      <button class="btn-secondary" id="btnCancelSettings">Cancel</button>
+      <button class="btn-primary" id="btnSaveSettings">Save Settings</button>
+    </div>
+  </div>
+</div>
+
+<!-- Help Modal -->
+<div class="modal-overlay" id="helpOverlay">
+  <div class="modal">
+    <h2>Keyboard Shortcuts</h2>
+    <div class="help-content">
+      <h3>General</h3>
+      <ul>
+        <li><kbd>s</kbd> <span>New Word Set</span></li>
+        <li><kbd>r</kbd> <span>Start Revision</span></li>
+        <li><kbd>e</kbd> <span>Export Data</span></li>
+        <li><kbd>i</kbd> <span>Import Data</span></li>
+        <li><kbd>?</kbd> <span>Toggle Help</span></li>
+      </ul>
+    </div>
+    <div class="help-content">
+      <h3>Word Set Actions (when focused)</h3>
+      <ul>
+        <li><kbd>n</kbd> <span>Add New Word</span></li>
+        <li><kbd>f</kbd> <span>Add New Form</span></li>
+        <li><kbd>d</kbd> <span>Delete Set</span></li>
+        <li><kbd>↑</kbd> / <kbd>↓</kbd> <span>Change Focus</span></li>
+        <li><kbd>Tab</kbd> <span>Navigate Sets</span></li>
+      </ul>
+    </div>
+    <div class="help-content">
+      <h3>SRS Status Indicators</h3>
+      <ul>
+        <li><span class="srs-indicator mastered"></span> <span>Mastered - Fully learned</span></li>
+        <li><span class="srs-indicator learning"></span> <span>Learning - In progress</span></li>
+        <li><span class="srs-indicator new"></span> <span>New - Not started</span></li>
+        <li><span class="srs-indicator due"></span> <span>Due - Needs review</span></li>
+      </ul>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-primary" id="btnCloseHelp">Got it!</button>
+    </div>
+  </div>
+</div>
+
+<!-- Load modules -->
+<script type="module" src="src/state.js"></script>
+<script type="module" src="src/srs.js"></script>
+<script type="module" src="src/storage.js"></script>
+<script type="module" src="src/utils.js"></script>
+<script type="module" src="src/components.js"></script>
+<script type="module" src="src/revision.js"></script>
+<script type="module" src="src/app.js"></script>
+
+</body>
+</html>
